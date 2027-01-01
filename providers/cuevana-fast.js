@@ -1,19 +1,21 @@
 /**
- * Cuevana Fast - Ultra-fast 2-hop Nuvio Plugin (ES5 Universal)
- * Hop 1: cuevana.unbuendato.com API (directo por TMDB ID)
- * Hop 2: Resolucion en paralelo de embeds rapidos sin dependencias
+ * Cuevana Fast v1.1.0 - ES5 Universal para Nuvio
+ * - Usa __native_fetch (nativo de Nuvio)
+ * - Soporta IDs TMDB e IMDb (tt...)
+ * - Hop 1: cuevana.unbuendato.com (fallback rapido a cuevana-3.mx por ID)
+ * - Hop 2: Resolucion en paralelo de servidores rapidos
  */
 
 var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 var DEFAULT_HEADERS = {
   'User-Agent': UA,
-  'Accept': '*/*',
-  'Accept-Language': 'es-MX,es;q=0.9'
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'es-MX,es;q=0.9,en;q=0.8'
 };
-var REQUEST_TIMEOUT = 6000;
+var REQUEST_TIMEOUT = 7000;
 var PROVIDER_NAME = 'Cuevana Fast';
+var TMDB_KEY = '439c478a771f35c05022f9feabcca01c';
 
-// Servidores lentos, muertos o con PoW pesado que frenan la carga
 var BLOCKED_SERVERS = /netu|waaw|hqq|jetload|mixdrop|fembed|streamsb|plustream|1fichier|uptobox|filemoon|byse/i;
 
 function withTimeout(promise, ms, fallback) {
@@ -52,15 +54,32 @@ function mergeHeaders(extra) {
   }
   if (extra) {
     for (k in extra) {
-      if (Object.prototype.hasOwnProperty.call(extra, k)) out[k] = extra[k];
+      if (Object.prototype.hasOwnProperty.call(extra, k)) out[k] = String(extra[k]);
     }
   }
   return out;
 }
 
+function nativeOrFetch(url, headers) {
+  var hdrs = mergeHeaders(headers);
+  if (typeof __native_fetch === 'function') {
+    return Promise.resolve().then(function () {
+      return __native_fetch(url, 'GET', JSON.stringify(hdrs), 'none', '', true);
+    }).then(function (raw) {
+      var d = JSON.parse(raw);
+      return {
+        ok: !!d.ok,
+        status: d.status,
+        url: d.url || url,
+        text: function () { return Promise.resolve(d.body || ''); }
+      };
+    });
+  }
+  return fetch(url, { method: 'GET', headers: hdrs });
+}
+
 function fetchText(url, headers, timeout) {
-  var opts = { method: 'GET', headers: mergeHeaders(headers) };
-  var req = fetch(url, opts).then(function (r) {
+  var req = nativeOrFetch(url, headers).then(function (r) {
     if (!r || !r.ok) return '';
     return r.text();
   }).catch(function () {
@@ -90,9 +109,18 @@ function getHost(url) {
   return m ? m[1].toLowerCase() : '';
 }
 
+function decodeEntities(t) {
+  return String(t || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
 function toAbsolute(url, base) {
   if (!url) return '';
-  var u = String(url).trim().replace(/\\\//g, '/');
+  var u = decodeEntities(String(url).trim().replace(/\\\//g, '/'));
   if (/^https?:\/\//i.test(u)) return u;
   if (u.indexOf('//') === 0) return 'https:' + u;
   if (u.indexOf('/') === 0) return getOrigin(base) + u;
@@ -109,7 +137,6 @@ function safeAtob(str) {
   }
 }
 
-// Desempacador Dean Edwards p,a,c,k,e,r en ES5
 function unpack(html) {
   var out = [];
   var re = /eval\(function\(p,a,c,k,e,[a-z]\)\{[\s\S]*?\}\s*\(\s*'((?:[^'\\]|\\.)*)'\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*'((?:[^'\\]|\\.)*)'\.split\('\|'\)/g;
@@ -188,7 +215,7 @@ function makeStream(url, server, headers, audio, title) {
   };
 }
 
-// --- RESOLVERS RAPIDOS (1 HOP) ---
+// --- RESOLVERS RAPIDOS ---
 
 function resolveStreamWish(url, referer, audio, title) {
   var target = url.replace('hglink.to', 'vibuxer.com');
@@ -337,81 +364,125 @@ function resolveEmbed(item, title) {
   return Promise.resolve(null);
 }
 
+// --- FUENTES (HOP 1) ---
+
+function resolveTmdbId(rawId, isTv) {
+  var id = String(rawId || '').trim();
+  if (!/^tt\d+$/.test(id)) return Promise.resolve(id);
+  var url = 'https://api.themoviedb.org/3/find/' + id + '?api_key=' + TMDB_KEY + '&external_source=imdb_id';
+  return fetchJson(url, {}, 5000).then(function (f) {
+    var list = f && (isTv ? f.tv_results : f.movie_results);
+    return (list && list[0] && list[0].id) ? String(list[0].id) : '';
+  });
+}
+
+function getFromApi(id, isTv, season, episode) {
+  var apiUrl = 'https://cuevana.unbuendato.com/?id=' + encodeURIComponent(id);
+  if (isTv) apiUrl += '&season=' + season + '&episode=' + episode;
+  return fetchJson(apiUrl, { Referer: 'https://cuevana.unbuendato.com/' }, 7000).then(function (res) {
+    if (!res || !res.success || !res.languages) return [];
+    var tasks = [];
+    var langs = Object.keys(res.languages);
+    for (var i = 0; i < langs.length; i++) {
+      var audio = normalizeAudio(langs[i]);
+      if (!audio) continue;
+      var servers = res.languages[langs[i]] || {};
+      var keys = Object.keys(servers);
+      for (var j = 0; j < keys.length; j++) {
+        var link = servers[keys[j]];
+        if (!link || BLOCKED_SERVERS.test(keys[j] + ' ' + link)) continue;
+        tasks.push({ url: link, audio: audio, referer: 'https://cuevana.unbuendato.com/' });
+      }
+    }
+    return tasks;
+  });
+}
+
+function getFromCuevanaMx(id, isTv, season, episode) {
+  var base = 'https://www.cuevana-3.mx';
+  var page = isTv
+    ? (base + '/serie/' + id + '/ver/temporada/' + season + '/episodio/' + episode)
+    : (base + '/pelicula/' + id + '/ver');
+  return fetchText(page, { Referer: base + '/' }, 7000).then(function (html) {
+    if (!html) return [];
+    var marks = [];
+    var pm = />\s*((?:Espa\S*ol\s+)?Latino|Espa\S*ol|Castellano|Subtitulado|Ingl\S*s)\s*</gi;
+    var m;
+    while ((m = pm.exec(html))) {
+      marks.push({ pos: m.index, audio: normalizeAudio(m[1]) });
+    }
+    var opts = [];
+    var pl = /<li\b[^>]*\bdata-tr=["']([^"']+)["'][^>]*>([\s\S]*?)<\/li>/gi;
+    while ((m = pl.exec(html))) {
+      var audio = 'Latino';
+      for (var i = 0; i < marks.length; i++) {
+        if (marks[i].pos > m.index) break;
+        if (marks[i].audio) audio = marks[i].audio;
+      }
+      var tr = decodeEntities(m[1]);
+      if (!BLOCKED_SERVERS.test(tr + ' ' + m[2])) {
+        opts.push({ tr: toAbsolute(tr, base), audio: audio });
+      }
+    }
+    if (!opts.length) return [];
+    return Promise.all(opts.map(function (o) {
+      return fetchText(o.tr, { Referer: page }, 5000).then(function (h) {
+        var u = (h.match(/(?:var|let|const)\s+url\s*=\s*['"]([^'"]+)['"]/) || [])[1];
+        if (!u || BLOCKED_SERVERS.test(u)) return null;
+        return { url: toAbsolute(u, o.tr), audio: o.audio, referer: base + '/' };
+      });
+    })).then(function (list) {
+      return list.filter(Boolean);
+    });
+  });
+}
+
 // --- ENTRYPOINT NUVIO ---
 
 function getStreams(tmdbId, mediaType, season, episode) {
   var isTv = mediaType === 'tv' || mediaType === 'series';
-  var apiUrl = 'https://cuevana.unbuendato.com/?id=' + encodeURIComponent(String(tmdbId || ''));
-  var displayTitle = isTv
-    ? ('T' + (Number(season) || 1) + ' E' + (Number(episode) || 1))
-    : 'Cuevana';
+  var sNum = Number(season) || 1;
+  var eNum = Number(episode) || 1;
+  var displayTitle = isTv ? ('T' + sNum + ' E' + eNum) : 'Cuevana';
 
-  if (isTv) {
-    apiUrl += '&season=' + (Number(season) || 1) + '&episode=' + (Number(episode) || 1);
-  }
-
-  // HOP 1: Obtener embeds directo de la API
-  return fetchJson(apiUrl, { Referer: 'https://cuevana.unbuendato.com/' }, 7000).then(function (res) {
-    if (!res || !res.success || !res.languages) return [];
-
-    var tasks = [];
-    var langs = Object.keys(res.languages);
-    for (var i = 0; i < langs.length; i++) {
-      var langKey = langs[i];
-      var audio = normalizeAudio(langKey);
-      if (!audio) continue;
-
-      var servers = res.languages[langKey] || {};
-      var serverKeys = Object.keys(servers);
-      for (var j = 0; j < serverKeys.length; j++) {
-        var srv = serverKeys[j];
-        var link = servers[srv];
-        if (!link || BLOCKED_SERVERS.test(srv + ' ' + link)) continue;
-        tasks.push({
-          url: link,
-          audio: audio,
-          referer: 'https://cuevana.unbuendato.com/'
-        });
-      }
+  return resolveTmdbId(tmdbId, isTv).then(function (id) {
+    if (!id) return [];
+    return getFromApi(id, isTv, sNum, eNum).then(function (tasks) {
+      if (tasks && tasks.length) return tasks;
+      return getFromCuevanaMx(id, isTv, sNum, eNum);
+    });
+  }).then(function (tasks) {
+    if (!tasks || !tasks.length) return [];
+    return Promise.all(tasks.map(function (item) {
+      return resolveEmbed(item, displayTitle).catch(function () { return null; });
+    }));
+  }).then(function (results) {
+    var seen = {};
+    var streams = [];
+    for (var k = 0; k < results.length; k++) {
+      var s = results[k];
+      if (!s || !s.url || seen[s.url]) continue;
+      seen[s.url] = true;
+      streams.push(s);
     }
 
-    if (!tasks.length) return [];
-
-    // HOP 2: Resolver todos los embeds en paralelo
-    var promises = tasks.map(function (item) {
-      return resolveEmbed(item, displayTitle).catch(function () { return null; });
+    streams.sort(function (a, b) {
+      var diffAudio = b._audioWeight - a._audioWeight;
+      if (diffAudio !== 0) return diffAudio;
+      return b._qualityWeight - a._qualityWeight;
     });
 
-    return Promise.all(promises).then(function (results) {
-      var seen = {};
-      var streams = [];
-      for (var k = 0; k < results.length; k++) {
-        var s = results[k];
-        if (!s || !s.url || seen[s.url]) continue;
-        seen[s.url] = true;
-        streams.push(s);
-      }
-
-      // Ordenar: Latino primero, luego mayor calidad
-      streams.sort(function (a, b) {
-        var diffAudio = b._audioWeight - a._audioWeight;
-        if (diffAudio !== 0) return diffAudio;
-        return b._qualityWeight - a._qualityWeight;
-      });
-
-      // Limpiar campos internos antes de devolver a Nuvio
-      return streams.map(function (s) {
-        var clean = {
-          name: s.name,
-          title: s.title,
-          url: s.url,
-          quality: s.quality,
-          provider: s.provider,
-          headers: s.headers
-        };
-        if (s.language) clean.language = s.language;
-        return clean;
-      });
+    return streams.map(function (s) {
+      var clean = {
+        name: s.name,
+        title: s.title,
+        url: s.url,
+        quality: s.quality,
+        provider: s.provider,
+        headers: s.headers
+      };
+      if (s.language) clean.language = s.language;
+      return clean;
     });
   }).catch(function () {
     return [];
