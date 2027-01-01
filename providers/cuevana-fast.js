@@ -1,7 +1,5 @@
-// Cuevana Fast v3.0.0 — Arquitectura 2-hop con retorno temprano (ES5 Universal)
+// Cuevana Fast v3.1.0 — 2-hop Turbo + Doodstream sin corte + Cache en segundo plano (ES5 Universal)
 // Compatible con NuvioMobile QuickJS, NuvioTV (sin timers), NuvioTVSmart y NuvioDesktop.
-//   Paso 1: cuevana.unbuendato.com directo por TMDB ID (0 llamadas a TMDB) + resolucion rapida con retorno temprano.
-//   Paso 2 (solo si Paso 1 falla): TMDB -> cuevana-3.mx + wv3.cuevana3.eu en paralelo -> cuevana2 fallback.
 
 var CryptoJS = null;
 try { CryptoJS = require("crypto-js"); } catch (e) { CryptoJS = null; }
@@ -19,22 +17,28 @@ var BASE_CUEVANA3 = "https://wv3.cuevana3.eu";
 var ESPEJO_MX = "https://www.cuevana-3.mx";
 var CUEVANA2_BASES = ["https://www.cuevana2.lat", "https://www.cuevana2.run"];
 
-// Presupuestos ajustados al estilo MovieBox Fast
+// Tiempos y limites (Modo Turbo: 1er stream no-Doodstream al instante)
 var API_TIMEOUT_MS = 3200;
-var EMBED_TIMEOUT_MS = 3400;
+var EMBED_TIMEOUT_MS = 3600;
 var FALLBACK_TIMEOUT_MS = 3600;
-var COLLECT_GRACE_MS = 750;
+var COLLECT_GRACE_MS = 0;
 var COLLECT_MAX_MS = 4500;
-var MIN_FAST_STREAMS = 3;
-var MAX_EMBEDS_TO_TRY = 8;
+var MIN_FAST_STREAMS = 1;
+var MAX_EMBEDS_TO_TRY = 10;
 var MAX_RESULTS = 8;
+
+// Opcion 2: Cache en memoria para guardar resultados que terminan de fondo
+var STREAM_CACHE = {};
+var CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutos
+var MAX_CACHE_KEYS = 25;
 
 var HAS_TIMERS = typeof setTimeout === "function" && typeof clearTimeout === "function";
 var TELE = typeof __plugin_sleep !== "function" && typeof __cheerio_load === "function";
 var B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-// Servidores muertos o con PoW pesado descartados para evitar bloqueos de 10-20s
+// Doodstream NO esta bloqueado aqui (se permite, pero no dispara el corte rapido)
 var EVITAR = /netu|waaw|hqq|jetload|mixdrop|fembed|streamsb|plustream|1fichier|uptobox|powvideo|streamplay|filemoon|moonplayer|kerapoxy|byse|f16px|filemooon|1azayf|smdfs40r/i;
+var ES_DOOD = /dood|d0000d|d000d|ds2play|ds2video|dooood|doods|do0od|vide0|vidply|all3do|d-s\.io|dsvplay|myvidplay|playmogo|do7go/i;
 
 var ENTIDADES = {
   amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ",
@@ -80,6 +84,62 @@ function extend(base, extra) {
   return out;
 }
 
+function isDoodStream(stream) {
+  if (!stream) return false;
+  return /dood/i.test(stream.servidor || "") || ES_DOOD.test(stream.url || "");
+}
+
+// ── Gestion de cache en segundo plano (Opcion 2) ──
+
+function getFromCache(cacheKey) {
+  var entry = STREAM_CACHE[cacheKey];
+  if (!entry) return null;
+  if (nowMs() - entry.ts >= CACHE_TTL_MS || !entry.items || !entry.items.length) {
+    delete STREAM_CACHE[cacheKey];
+    return null;
+  }
+  return entry;
+}
+
+function saveToCache(cacheKey, titulo, items) {
+  if (!cacheKey || !items || !items.length) return;
+  var now = nowMs();
+  var entry = STREAM_CACHE[cacheKey];
+  if (!entry || (now - entry.ts >= CACHE_TTL_MS)) {
+    var keys = Object.keys(STREAM_CACHE);
+    if (keys.length >= MAX_CACHE_KEYS) {
+      var oldestKey = keys[0];
+      var oldestTs = STREAM_CACHE[oldestKey] ? STREAM_CACHE[oldestKey].ts : now;
+      for (var k = 1; k < keys.length; k++) {
+        if (STREAM_CACHE[keys[k]] && STREAM_CACHE[keys[k]].ts < oldestTs) {
+          oldestKey = keys[k];
+          oldestTs = STREAM_CACHE[keys[k]].ts;
+        }
+      }
+      delete STREAM_CACHE[oldestKey];
+    }
+    entry = { ts: now, titulo: titulo || FUENTE, items: [] };
+    STREAM_CACHE[cacheKey] = entry;
+  } else {
+    entry.ts = now;
+    if (titulo && titulo !== FUENTE && entry.titulo === FUENTE) {
+      entry.titulo = titulo;
+    }
+  }
+
+  var existing = {};
+  for (var i = 0; i < entry.items.length; i++) {
+    existing[entry.items[i].url] = true;
+  }
+  for (var j = 0; j < items.length; j++) {
+    var s = items[j];
+    if (s && s.url && !existing[s.url]) {
+      existing[s.url] = true;
+      entry.items.push(s);
+    }
+  }
+}
+
 function withTimeout(promise, ms, fallback) {
   if (!HAS_TIMERS) {
     return Promise.resolve(promise).catch(function () { return fallback; });
@@ -108,8 +168,10 @@ function withTimeout(promise, ms, fallback) {
   });
 }
 
-// Colector paralelo con retorno temprano: no espera a servidores caidos/lentos
-function collectFast(promises, minStreams, graceMs, maxWaitMs) {
+// Colector rapido:
+// - Doodstream se guarda en collected pero NO suma a fastCount (no dispara el corte)
+// - Lo que termine despues de devolver se envia a onLate para guardarse en cache de fondo
+function collectFast(promises, minStreams, graceMs, maxWaitMs, onLate) {
   if (!promises || !promises.length) return Promise.resolve([]);
   if (!HAS_TIMERS) {
     return Promise.all(promises).then(function (lists) {
@@ -122,7 +184,7 @@ function collectFast(promises, minStreams, graceMs, maxWaitMs) {
   }
   return new Promise(function (resolve) {
     var collected = [];
-    var hasLatino = false;
+    var fastCount = 0;
     var pending = promises.length;
     var done = false;
     var graceTimer = null;
@@ -138,20 +200,27 @@ function collectFast(promises, minStreams, graceMs, maxWaitMs) {
 
     for (var i = 0; i < promises.length; i++) {
       Promise.resolve(promises[i]).then(function (items) {
-        if (done) return;
+        if (done) {
+          if (items && items.length && typeof onLate === "function") {
+            onLate(items);
+          }
+          return;
+        }
         if (items && items.length) {
           for (var j = 0; j < items.length; j++) {
             if (items[j] && items[j].url) {
               collected.push(items[j]);
-              if (items[j].audio === "Latino") hasLatino = true;
+              if (!isDoodStream(items[j])) {
+                fastCount++;
+              }
             }
           }
-          if ((collected.length >= minStreams && hasLatino) || collected.length >= minStreams + 1) {
+          if (fastCount >= minStreams) {
             finish();
             return;
           }
-          if (!graceTimer && collected.length > 0) {
-            graceTimer = setTimeout(finish, graceMs || COLLECT_GRACE_MS);
+          if (!graceTimer && fastCount > 0 && graceMs > 0) {
+            graceTimer = setTimeout(finish, graceMs);
           }
         }
         pending--;
@@ -445,7 +514,7 @@ function conClases(html, clases) {
   return res;
 }
 
-// ── Resolvers rapidos (con soporte completo de redirecciones, sin PoW pesados) ──
+// ── Resolvers rapidos (sin PoW pesados) ──
 
 function descifrarVoe(cifrado, ruidos) {
   var t = String(cifrado || "").replace(/[a-zA-Z]/g, function (c) {
@@ -479,7 +548,6 @@ function resolverVoe(url, referer) {
       if (salto && intento < 2) {
         return seguir(absoluta(salto[1], curUrl), intento + 1);
       }
-      // Saltar Altcha PoW para no congelar 10 segundos
       if (/altcha-widget/i.test(html) && !/<script type="application\/json">/i.test(html)) {
         return [];
       }
@@ -765,7 +833,7 @@ function leerEmbed69(html) {
   var grupos = [];
   try { grupos = JSON.parse(bloque[1]); } catch (e) { return []; }
   var reto = (html.match(/POW_CHALLENGE\s*=\s*'([^']+)'/) || [])[1];
-  if (reto) return []; // evitar PoW en Embed69 para mantener velocidad
+  if (reto) return [];
   var salida = [];
   for (var i = 0; i < grupos.length; i++) {
     var audio = audioCodigo(grupos[i].video_language);
@@ -810,7 +878,7 @@ function resolverGenerico(url, servidor, referer, profundidad) {
   });
 }
 
-// Tabla de servidores con prioridad (menor numero = mas rapido y confiable)
+// Tabla de servidores con prioridad (menor = mas rapido y preferido)
 var SERVIDORES = [
   [/streamwish|swdyu|wishembed|playerwish|strwish|swhoi|wishfast|sfastwish|hlswish|embedwish|awish|dwish|streamhg|hglink|habetar|mwish|kswplayer|swiftplayers|hanerix|cdnwish|flaswish|obeywish|davioad|jodwish|ghbrisk|dhcplay|iplayerhls|cybervynx|dumbalag|wishonly|streamwishplayer|asnwish|nekowish|neko-stream|multimovies|streamhls|vibuxer|premilkyway/i, "StreamWish", 1, resolverStreamwish],
   [/vidhide|filelions|ryderjet|dintezuvio|mivalyo|dhtpre|peytonepre|smoothpre|vidhidepre|louishide|lylxan|movearnpre|kinoger|alions|azipcdn|nikaplayer|fviplions|vidhidevip|niikaplayerr|callistanise|dinisglows|vidhideplus|vidhidehub|dingtezuni|minochinos|dramiyos/i, "VidHide", 2, function (u, r) { return resolverEmpaquetado(u, "VidHide", r, false); }],
@@ -820,7 +888,6 @@ var SERVIDORES = [
   [/lacloud/i, "LaCloud", 4, resolverLacloud],
   [/uqload|uqloads/i, "Uqload", 5, resolverUqload],
   [/streamtape|strtape|stape|tapecontent|streamta\.pe|strcloud|streamadblock/i, "Streamtape", 5, function (u) { return resolverStreamtape(u); }],
-  [/dood|d0000d|d000d|ds2play|ds2video|dooood|doods|do0od|vide0|vidply|all3do|dood\.|d-s\.io|dsvplay|myvidplay|playmogo|do7go/i, "Doodstream", 6, resolverDood],
   [/fastream/i, "Fastream", 6, function (u, r) { return resolverEmpaquetado(u, "Fastream", r, true); }],
   [/rpmvid|rpmplay|rpmshare|upns\.|vidstack|cubeembed|uns\.bio|p2pplay|4meplayer|p2pstream|strp2p/i, "Rpmvid", 6, resolverVidstack],
   [/ok\.ru|odnoklassniki/i, "OK.ru", 7, function (u) { return resolverOkru(u); }],
@@ -833,7 +900,8 @@ var SERVIDORES = [
   [/pixeldrain/i, "Pixeldrain", 3, function (u) {
     var id = (u.match(/\/(?:u|l|api\/file)\/([\w-]+)/) || [])[1];
     return Promise.resolve(id ? enlace("https://pixeldrain.com/api/file/" + id + "?download", "Pixeldrain", { "User-Agent": UA }, "", 50) : []);
-  }]
+  }],
+  [ES_DOOD, "Doodstream", 9, resolverDood]
 ];
 
 function buscarServidor(host) {
@@ -855,8 +923,8 @@ function nombreServidor(url) {
 function prioridadEmbed(item) {
   var h = dominio(item.url);
   var s = buscarServidor(h);
-  var srvRank = s ? s[2] : 9;
-  var audioRank = 3 - pesoAudio(item.audio); // Latino=0, Espanol=1, Castellano=2, Sub=3
+  var srvRank = s ? s[2] : 8;
+  var audioRank = 3 - pesoAudio(item.audio);
   return audioRank * 20 + srvRank;
 }
 
@@ -870,7 +938,7 @@ function resolverAgregado(internos, origenUrl, profundidad) {
       });
     });
   });
-  return collectFast(promesas, 2, 500, 3200);
+  return collectFast(promesas, 1, 0, 3200);
 }
 
 function resolverUno(url, referer, profundidad) {
@@ -908,7 +976,7 @@ function resolverUno(url, referer, profundidad) {
   return resolverGenerico(u, nombreServidor(u), referer, nivel).catch(function () { return []; });
 }
 
-function resolverListaRapido(lista) {
+function resolverListaRapido(lista, onLate) {
   var vistos = {};
   var limpios = [];
   for (var i = 0; i < lista.length; i++) {
@@ -919,7 +987,6 @@ function resolverListaRapido(lista) {
   }
   if (!limpios.length) return Promise.resolve([]);
 
-  // Priorizar Latino + servidores mas rapidos primero
   limpios.sort(function (a, b) { return prioridadEmbed(a) - prioridadEmbed(b); });
   var seleccionados = limpios.slice(0, MAX_EMBEDS_TO_TRY);
 
@@ -934,7 +1001,7 @@ function resolverListaRapido(lista) {
     }).catch(function () { return []; });
   });
 
-  return collectFast(promesas, MIN_FAST_STREAMS, COLLECT_GRACE_MS, COLLECT_MAX_MS);
+  return collectFast(promesas, MIN_FAST_STREAMS, COLLECT_GRACE_MS, COLLECT_MAX_MS, onLate);
 }
 
 // ── Paso 1 (Rapido): API cuevana.unbuendato.com (1 sola llamada HTTP) ──
@@ -1227,7 +1294,7 @@ function metodoCuevana2(base, datos, titulos, esSerie, temporada, episodio) {
   });
 }
 
-// ── Formateador estilo MovieBox Fast (prefijo ASCII para mantener #1 arriba) ──
+// ── Formateador (no-Doodstream siempre arriba, prefijo ASCII 1. ⚡ para NuvioMobile) ──
 
 function formatStreams(list, titulo) {
   var vistos = {};
@@ -1239,6 +1306,9 @@ function formatStreams(list, titulo) {
     unicos.push(s);
   }
   unicos.sort(function (a, b) {
+    var aDood = isDoodStream(a) ? 1 : 0;
+    var bDood = isDoodStream(b) ? 1 : 0;
+    if (aDood !== bDood) return aDood - bDood;
     var pa = pesoAudio(a.audio) * 10000 + pesoCalidad(a.calidad);
     var pb = pesoAudio(b.audio) * 10000 + pesoCalidad(b.calidad);
     if (pb !== pa) return pb - pa;
@@ -1285,7 +1355,20 @@ function getStreams(tmdbId, mediaType, season, episode) {
   var esSerie = mediaType === "tv" || mediaType === "series" || (season != null && episode != null);
   var t = Number(season) || 1;
   var e = Number(episode) || 1;
-  var tituloBase = esSerie ? ("T" + t + " E" + e) : "Cuevana";
+  var tituloBase = esSerie ? ("T" + t + " E" + e) : FUENTE;
+  var cacheKey = [String(tmdbId || "").trim(), esSerie ? "tv" : "movie", t, e].join(":");
+
+  // Si ya hay resultados en cache (incluyendo los que terminaron de fondo), devolver en 0ms
+  var cached = getFromCache(cacheKey);
+  if (cached) {
+    return Promise.resolve(formatStreams(cached.items, cached.titulo));
+  }
+
+  function guardarDeFondo(titulo) {
+    return function (lateItems) {
+      saveToCache(cacheKey, titulo, lateItems);
+    };
+  }
 
   return resolverImdbATmdb(tmdbId, esSerie).then(function (id) {
     if (!id) return [];
@@ -1293,9 +1376,10 @@ function getStreams(tmdbId, mediaType, season, episode) {
     // PASO 1: cuevana.unbuendato.com directo (0 llamadas a TMDB)
     return metodoApi(id, esSerie, t, e).then(function (embedsApi) {
       if (!embedsApi || !embedsApi.length) return [];
-      return resolverListaRapido(embedsApi);
+      return resolverListaRapido(embedsApi, guardarDeFondo(tituloBase));
     }).then(function (streamsPaso1) {
       if (streamsPaso1 && streamsPaso1.length) {
+        saveToCache(cacheKey, tituloBase, streamsPaso1);
         return formatStreams(streamsPaso1, tituloBase);
       }
 
@@ -1313,19 +1397,25 @@ function getStreams(tmdbId, mediaType, season, episode) {
         ]).then(function (listas) {
           var combinados = (listas[0] || []).concat(listas[1] || []);
           if (!combinados.length) return [];
-          return resolverListaRapido(combinados);
+          return resolverListaRapido(combinados, guardarDeFondo(tituloReal || tituloBase));
         }).then(function (streamsPaso2) {
           if (streamsPaso2 && streamsPaso2.length) {
+            saveToCache(cacheKey, tituloReal || tituloBase, streamsPaso2);
             return formatStreams(streamsPaso2, tituloReal || tituloBase);
           }
+
           // PASO 3 (ultimo recurso): Cuevana2
           return metodoCuevana2(CUEVANA2_BASES[0], datos, titulos, esSerie, t, e).then(function (embC2) {
-            if (embC2 && embC2.length) return resolverListaRapido(embC2);
+            if (embC2 && embC2.length) return resolverListaRapido(embC2, guardarDeFondo(tituloReal || tituloBase));
             return metodoCuevana2(CUEVANA2_BASES[1], datos, titulos, esSerie, t, e).then(function (embC2b) {
-              return (embC2b && embC2b.length) ? resolverListaRapido(embC2b) : [];
+              return (embC2b && embC2b.length) ? resolverListaRapido(embC2b, guardarDeFondo(tituloReal || tituloBase)) : [];
             });
           }).then(function (streamsPaso3) {
-            return (streamsPaso3 && streamsPaso3.length) ? formatStreams(streamsPaso3, tituloReal || tituloBase) : [];
+            if (streamsPaso3 && streamsPaso3.length) {
+              saveToCache(cacheKey, tituloReal || tituloBase, streamsPaso3);
+              return formatStreams(streamsPaso3, tituloReal || tituloBase);
+            }
+            return [];
           });
         });
       });
