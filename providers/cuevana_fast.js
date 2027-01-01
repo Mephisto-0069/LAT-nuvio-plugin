@@ -17,7 +17,7 @@ var TMDB_KEY = "439c478a771f35c05022f9feabcca01c";
 // Tiempos acordes a los intervalos progresivos (1s -> 2s -> 3s -> 4s -> 5.5s -> 7s)
 var API_TIMEOUT_MS = 5000;
 var EMBED_TIMEOUT_MS = 12500;
-var INTERVALOS_MS = [1000, 2000, 3500, 5000, 8000, 12000, 18000, 24000, 30000];
+var INTERVALOS_MS = [1000, 2000, 3500, 5000, 8000, 12000, 18000, 24000, 30000, 50000];
 var EARLY_CUT_COUNT = 2; // Si llegan 2 no-Doodstream antes del tick, corta al instante
 var MAX_EMBEDS_TO_TRY = 10;
 var MAX_RESULTS = 8;
