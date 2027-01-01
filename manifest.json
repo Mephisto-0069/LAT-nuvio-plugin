@@ -1,7 +1,7 @@
 {
   "id": "PL-fast",
-  "name": "M Fast v",
-  "version": "1.4.3",
+  "name": "M Fast",
+  "version": "1.4.4",
   "scrapers": [
     {
       "id": "moviebox-fast",
@@ -26,6 +26,7 @@
       "filename": "providers/cuevana_fast.js",
       "enabled": true,
       "formats": ["mp4", "m3u8"],
+      "logo": "https://www.google.com/s2/favicons?domain=cuevana3.eu&sz=128",
       "contentLanguage": ["es"]
     },
     {
@@ -38,6 +39,7 @@
       "filename": "providers/cuevana_respaldo.js",
       "enabled": true,
       "formats": ["mp4", "m3u8"],
+      "logo": "https://www.google.com/s2/favicons?domain=cuevana-3.mx&sz=128",
       "contentLanguage": ["es"]
     }
   ]
