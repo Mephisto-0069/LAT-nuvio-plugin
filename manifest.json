@@ -1,7 +1,7 @@
 {
   "id": "PL-fast",
   "name": "M Fast",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "scrapers": [
     {
       "id": "moviebox-fast",
