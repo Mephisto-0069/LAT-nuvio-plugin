@@ -49,7 +49,7 @@
       "version": "2.7.0",
       "author": "Doyrd",
       "supportedTypes": ["movie", "tv"],
-      "filename": "providers/embed69.js",
+      "filename": "providers/embed69_fast.js",
       "enabled": true,
       "logo": "https://i.postimg.cc/SK9YMsHG/embed69.png",
       "contentLanguage": ["en", "es"],
@@ -64,14 +64,13 @@
       "version": "3.8.0",
       "author": "Doyrd",
       "supportedTypes": ["movie", "tv"],
-      "filename": "providers/lamovie.js",
+      "filename": "providers/lamovie-fast.js",
       "enabled": true,
+      "formats": ["m3u8", "mp4"],
       "logo": "https://lamovie.cc/img/favicon.png",
       "contentLanguage": ["es"],
-      "formats": ["m3u8", "mp4"],
       "limited": false,
       "supportsExternalPlayer": true
     }
-    
   ]
 }
