@@ -1,13 +1,13 @@
 {
   "id": "PLj-fast",
   "name": "M Fast",
-  "version": "1.4.9",
+  "version": "1.5.0",
   "scrapers": [
     {
       "id": "moviebox-fast",
       "name": "MovieBox Fast",
       "description": "Ultra-fast 2-hop resolution-first plugin (VidRock Astra + Lyra HLS, non-English audio keyword filter, dead fallbacks removed, ES5 universal)",
-      "version": "1.4.2",
+      "version": "1.4.3",
       "author": "Boss17536",
       "supportedTypes": ["movie", "tv"],
       "filename": "providers/moviebox-fast.js",
