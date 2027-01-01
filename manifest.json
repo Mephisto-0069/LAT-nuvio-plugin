@@ -1,7 +1,7 @@
 {
-  "id": "moviebox-fast",
-  "name": "MovieBox Fast v",
-  "version": "1.4.2",
+  "id": "PL-fast",
+  "name": "M Fast v",
+  "version": "1.4.3",
   "scrapers": [
     {
       "id": "moviebox-fast",
@@ -17,16 +17,27 @@
       "contentLanguage": ["en"]
     },
     {
-      "id": "cuevana-fast",
+      "id": "cuevana_fast",
       "name": "Cuevana Fast",
-      "description": "Ultra-fast 2-hop Cuevana plugin (unbuendato API + parallel fast resolvers, heavy PoW/dead fallbacks removed, ES5 universal)",
-      "version": "3.0.1",
-      "author": "-",
+      "description": "Cuevana rapido con intervalos progresivos (sin contar Doodstream).",
+      "version": "4.1.0",
+      "author": "Doyrd",
       "supportedTypes": ["movie", "tv"],
-      "filename": "providers/cuevana-fast.js",
+      "filename": "providers/cuevana_fast.js",
       "enabled": true,
       "formats": ["mp4", "m3u8"],
-      "logo": "https://www.google.com/s2/favicons?domain=cuevana3.eu&sz=128",
+      "contentLanguage": ["es"]
+    },
+    {
+      "id": "cuevana_respaldo",
+      "name": "Cuevana Respaldo",
+      "description": "Mirrors de Cuevana en paralelo (cuevana-3.mx, cuevana3.eu y cuevana2).",
+      "version": "4.1.0",
+      "author": "Doyrd",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/cuevana_respaldo.js",
+      "enabled": true,
+      "formats": ["mp4", "m3u8"],
       "contentLanguage": ["es"]
     }
   ]
