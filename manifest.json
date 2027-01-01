@@ -42,5 +42,37 @@
       "logo": "https://www.google.com/s2/favicons?domain=cuevana-3.mx&sz=128",
       "contentLanguage": ["es"]
     }
+
+    {
+      "id": "embed69-fast",
+      "name": "Embed69 fast",
+      "description": "Movies & Series in Latino & English — 1st non-Doodstream instant race (Doodstream kept at bottom).",
+      "version": "2.7.0",
+      "author": "Doyrd",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/embed69.js",
+      "enabled": true,
+      "logo": "https://i.postimg.cc/SK9YMsHG/embed69.png",
+      "contentLanguage": ["en", "es"],
+      "formats": ["mp4", "m3u8"],
+      "limited": false,
+      "supportsExternalPlayer": true
+    },
+    {
+      "id": "lamovie-fast",
+      "name": "LaMovie fast",
+      "description": "Latino 1080p parallel API + mirror race — 1st non-Doodstream instant cut (Doodstream kept at bottom).",
+      "version": "3.8.0",
+      "author": "Doyrd",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/lamovie.js",
+      "enabled": true,
+      "logo": "https://lamovie.cc/img/favicon.png",
+      "contentLanguage": ["es"],
+      "formats": ["m3u8", "mp4"],
+      "limited": false,
+      "supportsExternalPlayer": true
+    }
+    
   ]
 }
