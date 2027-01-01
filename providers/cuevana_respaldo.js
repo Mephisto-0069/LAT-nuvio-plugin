@@ -17,12 +17,12 @@ var BASE_CUEVANA3 = "https://wv3.cuevana3.eu";
 var ESPEJO_MX = "https://www.cuevana-3.mx";
 var CUEVANA2_BASES = ["https://www.cuevana2.lat", "https://www.cuevana2.run"];
 
-var SITE_TIMEOUT_MS = 4500;
-var EMBED_TIMEOUT_MS = 6000;
-var INTERVALOS_MS = [2000, 3500, 5000, 7000, 75000];
-var EARLY_CUT_COUNT = 4;
-var MAX_EMBEDS_TO_TRY = 20;
-var MAX_RESULTS = 8;
+var SITE_TIMEOUT_MS = 15000;
+var EMBED_TIMEOUT_MS = 35000;
+var INTERVALOS_MS = [90000];
+var EARLY_CUT_COUNT = 30;
+var MAX_EMBEDS_TO_TRY = 18;
+var MAX_RESULTS = 14;
 
 var HAS_TIMERS = typeof setTimeout === "function" && typeof clearTimeout === "function";
 var TELE = typeof __plugin_sleep !== "function" && typeof __cheerio_load === "function";
