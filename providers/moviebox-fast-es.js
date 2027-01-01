@@ -38,6 +38,7 @@ var ENABLE_MOVYSX = false;
 var PRIORITY_AUDIO_ONLY = true;
 
 var BANNED_AUDIO_TOKENS = {
+  en: 1, eng: 1, english: 1,
   hindi: 1, hin: 1, tamil: 1, tam: 1, telugu: 1, tel: 1,
   malayalam: 1, mal: 1, kannada: 1, kan: 1, bengali: 1, ben: 1,
   punjabi: 1, pan: 1, marathi: 1, mar: 1, gujarati: 1, guj: 1, urdu: 1, urd: 1,
@@ -51,22 +52,27 @@ var BANNED_AUDIO_TOKENS = {
   korean: 1, kor: 1, chinese: 1, chi: 1, zho: 1, mandarin: 1, cantonese: 1
 };
 var BANNED_AUDIO_PHRASES = [
-  " hindi dub ", " hindi dubbed ",
-  " tamil dub ", " tamil dubbed ",
-  " telugu dub ", " telugu dubbed ",
-  " french dub ", " german dub "
+  " eng dub ", " eng dubbed ", " english dub ", " english dubbed ", " english audio ",
+  " hindi dub ", " hindi dubbed ", " hindi audio ",
+  " tamil dub ", " tamil dubbed ", " tamil audio ",
+  " telugu dub ", " telugu dubbed ", " telugu audio ",
+  " french dub ", " french dubbed ", " vf2 ", " vfq ",
+  " german dub ", " german dubbed ",
+  " portuguese dub ", " dublado pt ", " pt br "
 ];
 var PRIORITY_AUDIO_TOKENS = {
-  en: 1, eng: 1, english: 1,
   es: 1, spa: 1, spanish: 1, espanol: 1, latino: 1, castellano: 1,
   orig: 1, original: 1
 };
 var PRIORITY_AUDIO_PHRASES = [
-  " eng dub ", " english dub ", " english audio ",
-  " spa dub ", " spanish dub ", " spanish audio ", " latino ", " castellano ",
-  " original audio ", " audio original "
+  " spa dub ", " spanish dub ", " spanish dubbed ", " spanish audio ",
+  " español latino ", " espanol latino ", " latinoamerica ", " latinoamericano ",
+  " castellano ", " audio castellano ", " doblaje castellano ",
+  " doblaje latino ", " doblaje español ", " doblaje espanol ",
+  " audio español ", " audio espanol ", " audio latino ",
+  " dual audio ", " dual latino ", " multi audio ", " multi latino ",
+  " original audio ", " audio original ", " idioma original "
 ];
-
 function classifyPriorityGuardStream(s) {
   var fields = [
     s && s.lang,
@@ -81,6 +87,7 @@ function classifyPriorityGuardStream(s) {
   var padded = " ";
   var hasBanned = false;
   var hasPriority = false;
+
   for (var f = 0; f < fields.length; f++) {
     var raw = String(fields[f] || "").toLowerCase();
     if (!raw) continue;
@@ -98,17 +105,19 @@ function classifyPriorityGuardStream(s) {
       }
     }
   }
-  if (hasPriority) return "priority";
-  for (var ep = 0; ep < PRIORITY_AUDIO_PHRASES.length; ep++) {
-    if (padded.indexOf(PRIORITY_AUDIO_PHRASES[ep]) !== -1) return "priority";
-  }
-  if (hasBanned) return "banned";
+
   for (var bp = 0; bp < BANNED_AUDIO_PHRASES.length; bp++) {
-    if (padded.indexOf(BANNED_AUDIO_PHRASES[bp]) !== -1) return "banned";
+    if (padded.indexOf(BANNED_AUDIO_PHRASES[bp]) !== -1) hasBanned = true;
   }
+  for (var ep = 0; ep < PRIORITY_AUDIO_PHRASES.length; ep++) {
+    if (padded.indexOf(PRIORITY_AUDIO_PHRASES[ep]) !== -1) hasPriority = true;
+  }
+
+  // Si tiene marca de Spanish/Original y NO está baneado, pasa como prioritario
+  if (hasPriority && !hasBanned) return "priority";
+  if (hasBanned) return "banned";
   return "unknown";
 }
-
 // Pure ES5 O(n) fail-safe audio filter (prioritizes Spanish, English, Original; keeps Unknown/Japanese/Dual)
 function applyEnglishAudioGuard(list) {
   if (!PRIORITY_AUDIO_ONLY || !list || !list.length) return list || [];
