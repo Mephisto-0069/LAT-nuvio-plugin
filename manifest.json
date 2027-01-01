@@ -1,10 +1,10 @@
 {
   "id": "moviebox-fast",
-  "name": "MovieBox Fast",
+  "name": "MovieBox Fast v",
   "version": "1.4.2",
   "scrapers": [
     {
-      "id": "moviebox-fast V",
+      "id": "moviebox-fast",
       "name": "MovieBox Fast",
       "description": "Ultra-fast 2-hop resolution-first plugin (VidRock Astra + Lyra HLS, non-English audio keyword filter, dead fallbacks removed, ES5 universal)",
       "version": "1.4.2",
@@ -20,7 +20,7 @@
       "id": "cuevana-fast",
       "name": "Cuevana Fast",
       "description": "Ultra-fast 2-hop Cuevana plugin (unbuendato API + parallel fast resolvers, heavy PoW/dead fallbacks removed, ES5 universal)",
-      "version": "3.0.0",
+      "version": "3.0.1",
       "author": "-",
       "supportedTypes": ["movie", "tv"],
       "filename": "providers/cuevana-fast.js",
